@@ -867,7 +867,7 @@ async function loadTemplates() {
 }
 
 function cableValues(type) {
-  const values = { ...CABLES[type].defaults, withDate: true, ...drafts[type] };
+  const values = { ...CABLES[type].defaults, addDate: false, ...drafts[type] };
   // 保存した値が選択肢から消えていたら、ラベルに残さない
   for (const f of CABLES[type].fields) if (f.options && !f.free && !f.options.includes(values[f.key])) values[f.key] = '';
   return values;
@@ -886,7 +886,7 @@ function endsText(end, other) {
 /** {項目} を入力値に置き換える。空の項目を使う部分と、空になった行は出さない */
 function cableLabel(type, info, today) {
   const template = CABLES[type];
-  const values = { ...info, date: info.withDate ? today : '' };
+  const values = { ...info, date: info.addDate ? today : '' };
   if (template.end) values.ends = endsText(template.end, info.other);
   const lines = [];
   for (const line of template.lines) {
@@ -945,8 +945,8 @@ function showFields() {
   const date = document.createElement('label');
   date.className = 'chip';
   const box = document.createElement('input');
-  box.type = 'checkbox'; box.checked = values.withDate;
-  box.onchange = () => setField('withDate', box.checked);
+  box.type = 'checkbox'; box.checked = values.addDate;
+  box.onchange = () => setField('addDate', box.checked);
   date.append(box, '今日の日付を入れる');
   $('fields').replaceChildren(...CABLES[cableType].fields.map(f => fieldControl(f, values[f.key] ?? '')), date);
 }
