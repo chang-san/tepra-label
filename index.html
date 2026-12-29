@@ -187,7 +187,8 @@ const FONTS = ['Hiragino Sans', 'Hiragino Maru Gothic ProN', 'Hiragino Mincho Pr
 const COLORS = [['white', '白に黒文字', '#ffffff', '#111111'], ['clear', '透明に黒文字', null, '#111111'],
   ['yellow', '黄に黒文字', '#ffd92e', '#111111'], ['red', '赤に黒文字', '#f0605d', '#111111'],
   ['blue', '青に黒文字', '#62a8ea', '#111111'], ['green', '緑に黒文字', '#62c58b', '#111111'],
-  ['pink', 'ピンクに黒文字', '#f7a8c4', '#111111'], ['black-white', '黒に白文字', '#1b1b1f', '#ffffff'],
+  ['pink', 'ピンクに黒文字', '#f7a8c4', '#111111'], ['red-white', '赤に白文字', '#c9302e', '#ffffff'],
+  ['blue-white', '青に白文字', '#1f5fb8', '#ffffff'], ['green-white', '緑に白文字', '#1e8a55', '#ffffff'], ['black-white', '黒に白文字', '#1b1b1f', '#ffffff'],
   ['black-gold', '黒に金文字', '#1b1b1f', '#d9b45a'], ['clear-white', '透明に白文字', null, '#ffffff']];
 const VENDOR_ID = 0x0d8a; // KING JIM
 // 本体が返すテープ幅の番号 -> mm (0 はテープなし)
@@ -227,6 +228,9 @@ function threshold(c, level = 128) {
   }
   g.putImageData(d, 0, 0);
 }
+
+/** 黒以外の文字のテープか。インクが明るいので、画像はそのままだと白黒が逆に見える */
+const lightInk = () => COLORS.find(c => c[0] === $('tapeColor').value)?.[3] !== '#111111';
 
 /** 白と黒を入れ替える */
 function invertColors(c) {
@@ -741,7 +745,7 @@ async function importImage(file) {
   selectIcon(id);
   $('imageMode').value = looksShaded(c) ? 'illust' : '';
   $('bright').value = 0;
-  $('imageInvert').checked = false;
+  $('imageInvert').checked = lightInk();
   place();
   update();
 }
@@ -909,13 +913,20 @@ async function start() {
   $('fill').checked = !!settings.fill;
   if (COLORS.some(c => c[0] === settings.color)) $('tapeColor').value = settings.color;
 
-  for (const id of ['tapeWidth', 'font', 'size', 'length', 'center', 'frame', 'fill', 'confirm', 'tapeColor']) $(id).addEventListener('change', () => {
+  for (const id of ['tapeWidth', 'font', 'size', 'length', 'center', 'frame', 'fill', 'confirm']) $(id).addEventListener('change', () => {
     saveSettings();
     update();
   });
   $('icon').addEventListener('change', update);
   $('imageMode').addEventListener('change', update);
   $('imageInvert').addEventListener('change', update);
+  // インクの明暗が変わるテープに替えたら、画像の反転も合わせる (あとで手で戻せる)
+  let wasLight = lightInk();
+  $('tapeColor').addEventListener('change', () => {
+    if (lightInk() !== wasLight) $('imageInvert').checked = wasLight = lightInk();
+    saveSettings();
+    update();
+  });
   $('bright').addEventListener('change', update);
   for (const id of ['zoom', 'stretch']) $(id).addEventListener('change', update);
   setupDrag();
