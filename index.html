@@ -32,6 +32,7 @@
 <main>
   <div class="row">
     <label>テープ幅 <select id="tapeWidth"></select></label>
+    <button id="readTape" type="button">本体から読み取る</button>
     <select id="font" aria-label="フォント"></select>
     <label>大きさ <select id="size"></select></label>
     <label>長さ <select id="length"></select></label>
@@ -109,6 +110,8 @@ const ICONS = [['usb2', 'USB 2.0'], ['usb3', 'USB 3.0'], ['usbc', 'Type-C'], ['m
 const FONTS = ['Hiragino Sans', 'Hiragino Maru Gothic ProN', 'Hiragino Mincho ProN', 'YuGothic', 'Yu Gothic',
   'BIZ UDGothic', 'BIZ UDPGothic', 'Meiryo', 'Osaka', 'MS Gothic', 'Menlo', 'Consolas', 'Helvetica Neue', 'Arial'];
 const VENDOR_ID = 0x0d8a; // KING JIM
+// 本体が返すテープ幅の番号 -> mm (0 はテープなし)
+const TAPE_CODES = { 0: 0, 11: 4, 1: 6, 2: 9, 3: 12, 4: 18, 5: 24, 6: 36 };
 
 const $ = id => document.getElementById(id);
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
@@ -415,7 +418,16 @@ async function findPrinter() {
   return known ?? await navigator.usb.requestDevice({ filters: [{ vendorId: VENDOR_ID }] });
 }
 
-async function send(device, data) {
+// USB の操作は 1 つずつ
+let usbQueue = Promise.resolve();
+const exclusive = task => {
+  const result = usbQueue.then(task);
+  usbQueue = result.catch(() => {});
+  return result;
+};
+
+/** プリンターの口を開いて task を実行し、閉じる */
+async function withPrinter(device, task) {
   await device.open();
   try {
     if (!device.configuration) await device.selectConfiguration(1);
@@ -426,12 +438,64 @@ async function send(device, data) {
     }
     if (!target) throw new Error('プリンターの送信口が見つかりません。');
     await device.claimInterface(target.number);
-    const result = await timeout(device.transferOut(target.endpoint, data), 20000, '送信');
-    if (result.status !== 'ok' || result.bytesWritten !== data.length)
-      throw new Error(`送信が途中で止まりました (${result.bytesWritten}/${data.length} バイト)`);
+    return await task(target);
   } finally {
     await device.close();
   }
+}
+
+const send = (device, data) => exclusive(() => withPrinter(device, async target => {
+    const result = await timeout(device.transferOut(target.endpoint, data), 20000, '送信');
+    if (result.status !== 'ok' || result.bytesWritten !== data.length)
+      throw new Error(`送信が途中で止まりました (${result.bytesWritten}/${data.length} バイト)`);
+}));
+
+/** 本体に入っているテープの幅(mm)。0 はテープなし、null は分からない */
+async function readTape(interactive) {
+  let status;
+  if (viaHelper) {
+    const res = await timeout(fetch(HELPER.replace(/print$/, 'tape')), 5000, '読み取り');
+    if (!res.ok) return null;
+    status = new Uint8Array(await res.arrayBuffer());
+  } else {
+    if (!navigator.usb) return null;
+    const known = (await navigator.usb.getDevices()).find(d => d.vendorId === VENDOR_ID);
+    const device = known ?? (interactive ? await findPrinter() : null);
+    if (!device) return null;
+    status = await exclusive(() => withPrinter(device, async target => {
+      const reply = await timeout(device.controlTransferIn(
+        { requestType: 'vendor', recipient: 'interface', request: 1, value: 0, index: target.number }, 8), 5000, '読み取り');
+      return new Uint8Array(reply.data.buffer);
+    }));
+  }
+  return TAPE_CODES[status[3]] ?? null;
+}
+
+/** 本体の幅を画面に反映する。幅が変わったら true、テープなしは 0 を返す */
+async function syncTape(interactive = false) {
+  let mm;
+  try {
+    mm = await readTape(interactive);
+  } catch (e) {
+    if (interactive) message('テープ幅を読み取れませんでした: ' + e.message, true);
+    return null;
+  }
+  if (mm === null) {
+    if (interactive) message('テープ幅を読み取れませんでした。', true);
+    return null;
+  }
+  if (mm === 0) {
+    if (interactive) message('本体にテープが入っていません。', true);
+    return 0;
+  }
+  const changed = +$('tapeWidth').value !== mm;
+  if (changed) {
+    $('tapeWidth').value = mm;
+    saveSettings();
+    update();
+  }
+  if (changed || interactive) message(`本体に合わせてテープ幅を ${mm}mm にしました。`);
+  return changed;
 }
 
 // Windows はドライバーが USB を使うので、tepra.cmd (serve.ps1) に送ってもらう
@@ -455,6 +519,10 @@ async function print() {
   printing = true;
   $('print').disabled = true;
   try {
+    // 違う幅のテープに印刷しないよう、直前にも確かめる
+    const synced = await syncTape();
+    if (synced === 0) return message('本体にテープが入っていません。', true);
+    if (synced) return message(`本体のテープは ${$('tapeWidth').value}mm です。プレビューを合わせ直したので、確認してもう一度印刷してください。`, true);
     const job = current, text = $('text').value;
     if ($('confirm').checked &&
         !window.confirm(`${job.tape}mm テープを ${(job.lengthMm / 10).toFixed(1)}cm 使って印刷します。よろしいですか？\n\n${text}`)) return;
@@ -706,6 +774,12 @@ function installed(name) {
   });
 }
 
+function saveSettings() {
+  save('tepra.settings', { font: $('font').value, center: $('center').checked, confirm: $('confirm').checked,
+    frame: $('frame').checked, sizeMm: +$('size').value, lengthMm: +$('length').value, tape: +$('tapeWidth').value,
+    fill: $('fill').checked });
+}
+
 async function start() {
   const fonts = FONTS.filter(installed);
   for (const f of fonts.length ? fonts : ['sans-serif']) $('font').add(new Option(f, f));
@@ -725,8 +799,7 @@ async function start() {
   $('fill').checked = !!settings.fill;
 
   for (const id of ['tapeWidth', 'font', 'size', 'length', 'center', 'frame', 'fill', 'confirm']) $(id).addEventListener('change', () => {
-    save('tepra.settings', { font: $('font').value, center: $('center').checked, confirm: $('confirm').checked,
-      frame: $('frame').checked, sizeMm: +$('size').value, lengthMm: +$('length').value, tape: +$('tapeWidth').value, fill: $('fill').checked });
+    saveSettings();
     update();
   });
   $('icon').addEventListener('change', update);
@@ -757,6 +830,10 @@ async function start() {
   await Promise.all(Object.entries(images).map(([id, url]) => loadImage(id, url)));
   showHistory();
   update();
+  $('readTape').onclick = () => syncTape(true);
+  // テープを入れ替えて画面に戻ってきたときにも合わせる
+  window.addEventListener('focus', () => { if (!printing) syncTape(); });
+  syncTape();
 }
 start();
 </script>
