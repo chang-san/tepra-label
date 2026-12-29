@@ -430,11 +430,19 @@ async function send(device, data) {
   }
 }
 
-// Windows はドライバーが USB を使うので、serve.ps1 から開いたときはそちらに送ってもらう
-const viaHelper = location.protocol === 'http:' && location.hostname === 'localhost';
+// Windows はドライバーが USB を使うので、tepra.cmd (serve.ps1) に送ってもらう
+const fromHelper = location.protocol === 'http:' && location.hostname === 'localhost';
+const viaHelper = fromHelper || navigator.platform.startsWith('Win');
+const HELPER = fromHelper ? '/print' : 'http://localhost:8737/print';
 
 async function sendViaHelper(data) {
-  const res = await timeout(fetch('/print', { method: 'POST', body: data }), 30000, '送信');
+  let res;
+  try {
+    res = await timeout(fetch(HELPER, { method: 'POST', body: data }), 30000, '送信');
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e;
+    throw new Error('tepra.cmd に接続できません。Windows では tepra.cmd を起動してから印刷してください。');
+  }
   if (!res.ok) throw new Error((await res.text()) || `送信に失敗しました (${res.status})`);
 }
 
