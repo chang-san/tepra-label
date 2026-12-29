@@ -866,7 +866,12 @@ async function loadTemplates() {
   return Object.fromEntries(list.map(c => [c.id, c]));
 }
 
-const cableValues = type => ({ ...CABLES[type].defaults, withDate: true, ...drafts[type] });
+function cableValues(type) {
+  const values = { ...CABLES[type].defaults, withDate: true, ...drafts[type] };
+  // 保存した値が選択肢から消えていたら、ラベルに残さない
+  for (const f of CABLES[type].fields) if (f.options && !f.free && !f.options.includes(values[f.key])) values[f.key] = '';
+  return values;
+}
 const todayText = () => {
   const now = new Date(), two = n => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;

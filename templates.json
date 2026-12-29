@@ -8,7 +8,7 @@
       "defaults": {"other": "Type-C", "speed": "USB 2.0", "pd": "PD 60W(3A)"},
       "fields": [
         {"key": "other", "name": "反対側", "options": ["Type-C", "USB-A"]},
-        {"key": "speed", "name": "速度", "options": ["USB 2.0", "5Gbps", "10Gbps", "20Gbps", "40Gbps"]},
+        {"key": "speed", "name": "規格", "options": ["USB 2.0", "USB 3.2 Gen1", "USB 3.2 Gen2", "USB 3.2 Gen2x2", "USB4", "Thunderbolt 3", "Thunderbolt 4", "Thunderbolt 5"]},
         {"key": "pd", "name": "PD (給電)", "options": ["PDなし", "PD 60W(3A)", "PD 100W(5A)", "PD 240W(5A)"]},
         {"key": "emarker", "name": "eMarker", "options": ["eMarkerあり", "eMarkerなし"]},
         {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
@@ -52,7 +52,7 @@
       "defaults": {"other": "USB-A", "speed": "USB 2.0", "data": "データ可"},
       "fields": [
         {"key": "other", "name": "反対側", "options": ["USB-A", "Type-C"]},
-        {"key": "speed", "name": "速度", "options": ["USB 2.0", "5Gbps"]},
+        {"key": "speed", "name": "規格", "options": ["USB 2.0", "USB 3.2 Gen1"]},
         {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
         {"key": "resistance", "name": "抵抗値", "placeholder": "例: 120mΩ"},
         {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
@@ -70,11 +70,11 @@
       "name": "USB (その他)",
       "icon": "usb2",
       "end": "USB-A",
-      "iconBySpeed": {"5Gbps": "usb3", "10Gbps": "usb3"},
+      "iconBySpeed": {"USB 3.2 Gen1": "usb3", "USB 3.2 Gen2": "usb3"},
       "defaults": {"other": "USB-B", "speed": "USB 2.0"},
       "fields": [
         {"key": "other", "name": "反対側", "options": ["USB-A", "USB-B", "Mini-B"]},
-        {"key": "speed", "name": "速度", "options": ["USB 2.0", "5Gbps", "10Gbps"]},
+        {"key": "speed", "name": "規格", "options": ["USB 2.0", "USB 3.2 Gen1", "USB 3.2 Gen2"]},
         {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
         {"key": "resistance", "name": "抵抗値", "placeholder": "例: 120mΩ"},
         {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
