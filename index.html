@@ -198,7 +198,7 @@ const splitLines = text => text.replace(/\r/g, '').replace(/\n+$/, '').split('\n
 let offset = { x: 0, y: 0 }, dragging = false; // 画像の位置 (印字の高さを 1 とする)
 let styles = [newStyle()], knownLines = [''], history_ = load('tepra.history', []);
 let images = load('tepra.images', {}), imageId = '', current = null, printing = false;
-let drafts = load('tepra.templates', {}), cableType = '', beforeTemplate = null;
+let drafts = load('tepra.templates', {}), cableType = '', beforeTemplate = null, fontPicked = false;
 const imageCache = new Map(); // id -> 読み込み済みの Image
 
 // ---------- 描画 ----------
@@ -973,7 +973,7 @@ function installed(name) {
 }
 
 function saveSettings() {
-  save('tepra.settings', { font: $('font').value, center: $('center').checked, confirm: $('confirm').checked,
+  save('tepra.settings', { font: $('font').value, fontPicked, center: $('center').checked, confirm: $('confirm').checked,
     frame: $('frame').checked, sizeMm: +$('size').value, lengthMm: +$('length').value, tape: +$('tapeWidth').value,
     fill: $('fill').checked, color: $('tapeColor').value });
 }
@@ -991,7 +991,11 @@ async function start() {
   ICONS.forEach(([id, name]) => $('icon').add(new Option(name, id)));
 
   const settings = load('tepra.settings', { center: true, confirm: true, frame: false, sizeMm: 0, lengthMm: 0 });
-  if (fonts.includes(settings.font)) $('font').value = settings.font;
+  // 自分で選んだフォントがなければ Meiryo (入っていない Mac などでは一覧の先頭)
+  fontPicked = !!settings.fontPicked;
+  const font = fontPicked ? settings.font : 'Meiryo';
+  if (fonts.includes(font)) $('font').value = font;
+  $('font').addEventListener('change', () => { fontPicked = true; });
   $('center').checked = settings.center; $('confirm').checked = settings.confirm; $('frame').checked = settings.frame;
   $('size').value = settings.sizeMm; $('length').value = settings.lengthMm;
   $('tapeWidth').value = settings.tape ?? 12;
