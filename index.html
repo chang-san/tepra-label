@@ -64,6 +64,10 @@
   </div>
   <div id="tape"><canvas id="preview" width="637" height="144"></canvas></div>
   <div id="info"></div>
+  <div class="row" id="helperRow" hidden>
+    <button id="startHelper" type="button">印刷の準備 (tepra を起動)</button>
+    <span>Windows では、印刷の前に1回押してください。</span>
+  </div>
   <button id="print">印刷 (⌘/Ctrl+Enter)</button>
 </main>
 <aside>
@@ -441,7 +445,7 @@ async function sendViaHelper(data) {
     res = await timeout(fetch(HELPER, { method: 'POST', body: data }), 30000, '送信');
   } catch (e) {
     if (!(e instanceof TypeError)) throw e;
-    throw new Error('tepra.cmd に接続できません。Windows では tepra.cmd を起動してから印刷してください。');
+    throw new Error('tepra.cmd に接続できません。「印刷の準備」を押してから、もう一度印刷してください。');
   }
   if (!res.ok) throw new Error((await res.text()) || `送信に失敗しました (${res.status})`);
 }
@@ -736,6 +740,8 @@ async function start() {
   for (const key of ['bold', 'underline', 'invert']) $(key).addEventListener('change', () => applyLineStyle(key, $(key).checked));
   $('cableOpen').onclick = openCable;
   $('print').onclick = print;
+  $('helperRow').hidden = !viaHelper || fromHelper;
+  $('startHelper').onclick = () => { location.href = 'tepra:start'; };
   $('file').onchange = () => { if ($('file').files[0]) importImage($('file').files[0]); $('file').value = ''; };
   document.addEventListener('paste', e => {
     const item = [...e.clipboardData.items].find(i => i.type.startsWith('image/'));
