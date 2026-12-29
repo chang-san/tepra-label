@@ -75,19 +75,17 @@
   #history button.del { color: var(--sub); }
 
   h2 { font-size: 13px; color: var(--sub); margin: 0; }
-  .templating #previewCard { position: sticky; top: 8px; z-index: 2; box-shadow: 0 8px 20px #0002; }
-  #types { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
-  #types button { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 10px 8px; min-width: 0; }
-  #types button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  #types canvas { max-width: 100%; max-height: 52px; image-rendering: auto; border-radius: 2px; box-shadow: 0 1px 4px #0004; }
-  #fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; }
-  #fields > label { color: var(--sub); }
-  #fields .row { gap: 6px; }
-  #fields input[type=text] { width: 140px; }
-  #fields button { border-radius: 999px; padding: 3px 12px; color: var(--sub); }
-  #fields button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .tabs { display: inline-flex; align-self: flex-start; background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .tabs button, #types button { border: 0; background: none; color: var(--sub); padding: 5px 16px; border-radius: 8px; }
+  .tabs button[aria-pressed=true] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px #0002; }
+  #cablePanel { display: flex; flex-direction: column; gap: 12px; }
+  #types { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  #types button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  #fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+  #fields label:not(.chip) { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--sub); }
+  #fields select, #fields input[type=text] { width: 100%; font-size: 14px; color: var(--text); }
+  #fields .chip { justify-self: start; }
   @media (max-width: 860px) { .app { grid-template-columns: 1fr; padding: 12px; } aside { grid-column: 1; grid-row: auto; position: static; } header, main { grid-row: auto; } }
-  @media (max-width: 480px) { #fields { grid-template-columns: 1fr; gap: 4px; } }
 </style>
 </head>
 <body>
@@ -101,23 +99,20 @@
   </div>
 </header>
 <main>
-  <section class="card" id="previewCard">
+  <section class="card">
     <div id="tape"><canvas id="preview" width="637" height="144"></canvas></div>
     <div id="info"></div>
   </section>
 
   <section class="card">
-    <h2>ケーブルのテンプレート<kbd>Ctrl+K</kbd></h2>
-    <div id="types"></div>
-    <div id="fields" hidden></div>
-    <div class="row" id="templateActions" hidden>
-      <button id="templateDone" type="button">閉じる</button>
-      <button id="templateUndo" type="button">使う前の内容に戻す</button>
-      <span class="hint">項目を変えると、下の文字は作り直されます</span>
+    <div class="tabs" role="group" aria-label="入力のしかた">
+      <button id="modeFree" type="button" aria-pressed="true">自由入力</button>
+      <button id="modeCable" type="button" aria-pressed="false" title="Ctrl+K">ケーブルタグ</button>
     </div>
-  </section>
-
-  <section class="card">
+    <div id="cablePanel" hidden>
+      <div id="types"></div>
+      <div id="fields"></div>
+    </div>
     <textarea id="text" spellcheck="false" autofocus aria-label="ラベルの文字" placeholder="ここに文字を入力"></textarea>
     <div class="row">
       <span class="hint">カーソルの行</span>
@@ -203,7 +198,7 @@ const splitLines = text => text.replace(/\r/g, '').replace(/\n+$/, '').split('\n
 let offset = { x: 0, y: 0 }, dragging = false; // 画像の位置 (印字の高さを 1 とする)
 let styles = [newStyle()], knownLines = [''], history_ = load('tepra.history', []);
 let images = load('tepra.images', {}), imageId = '', current = null, printing = false;
-let drafts = load('tepra.templates', {}), cableType = '', beforeTemplate = null, tilesKey = '';
+let drafts = load('tepra.templates', {}), cableType = '', beforeTemplate = null;
 const imageCache = new Map(); // id -> 読み込み済みの Image
 
 // ---------- 描画 ----------
@@ -657,7 +652,6 @@ const spec = () => ({ text: $('text').value, font: $('font').value, styles, cent
 
 function update() {
   const s = spec();
-  drawTiles();
   current = render(s);
   const view = $('preview'), [tall] = TAPES[s.tape];
   view.width = current ? current.image.width : toDots(45);
@@ -837,32 +831,18 @@ function setEntry(h) {
 }
 
 // ---------- ケーブルのテンプレート ----------
-const LENGTHS_CABLE = ['0.3m', '1m', '2m', '3m'];
-const USB_SPEEDS = ['USB 2.0', '5Gbps', '10Gbps', '20Gbps', '40Gbps'];
-const PDS = ['PDなし', 'PD 60W(3A)', 'PD 100W(5A)', 'PD 240W(5A)'];
-const field = (key, name, options = [], placeholder = '') => ({ key, name, options, placeholder });
-const COMMON = [field('cableLength', 'ケーブル長', LENGTHS_CABLE), field('memo', 'メモ', [], '例: 車用')];
-const usbFields = (others, ...more) => [field('other', '反対側', others), ...more,
-  field('resistance', '抵抗値', [], '例: 120mΩ'), ...COMMON];
-const DATA = field('data', 'データ通信', ['データ可', '充電のみ']);
+// 中身は templates.json。ファイルを直接開いたときは公開サイトのものを読む
+const TEMPLATES_URL = location.protocol === 'file:' ? 'https://chang-san.github.io/tepra-label/templates.json' : 'templates.json';
+let CABLES = {}; // id -> テンプレート
 
-/** end は片側の端子 (USB 系だけ) */
-const CABLES = {
-  usbc: { name: 'Type-C', end: 'Type-C', defaults: { other: 'Type-C', speed: 'USB 2.0', pd: 'PD 60W(3A)' },
-    fields: usbFields(['Type-C', 'USB-A'], field('speed', '速度', USB_SPEEDS), field('pd', 'PD (給電)', PDS),
-      field('emarker', 'eMarker', ['eMarkerあり', 'eMarkerなし']), DATA) },
-  lightning: { name: 'Lightning', end: 'Lightning', defaults: { other: 'USB-A', data: 'データ可' },
-    fields: usbFields(['USB-A', 'Type-C'], field('pd', '急速充電', ['PD対応', 'PD非対応']), DATA) },
-  microb: { name: 'Micro-B', end: 'Micro-B', defaults: { other: 'USB-A', speed: 'USB 2.0', data: 'データ可' },
-    fields: usbFields(['USB-A', 'Type-C'], field('speed', '速度', ['USB 2.0', '5Gbps']), DATA) },
-  usba: { name: 'USB (その他)', end: 'USB-A', defaults: { other: 'USB-B', speed: 'USB 2.0' },
-    fields: usbFields(['USB-A', 'USB-B', 'Mini-B'], field('speed', '速度', ['USB 2.0', '5Gbps', '10Gbps']), DATA) },
-  hdmi: { name: 'HDMI', defaults: { version: '2.0' },
-    fields: [field('version', '規格', ['1.4', '2.0', '2.1']), field('video', '映像', ['4K30', '4K60', '4K120', '8K60']), ...COMMON] },
-  lan: { name: 'LAN', defaults: { category: 'Cat6' },
-    fields: [field('category', 'カテゴリ', ['Cat5e', 'Cat6', 'Cat6A', 'Cat7', 'Cat8']),
-      field('speed', '速度', ['100M', '1G', '2.5G', '10G']), field('wiring', '結線', ['ストレート', 'クロス']), ...COMMON] },
-};
+async function loadTemplates() {
+  const res = await timeout(fetch(TEMPLATES_URL, { cache: 'no-cache' }), 10000, 'テンプレートの読み込み');
+  if (!res.ok) throw new Error(`templates.json がありません (${res.status})`);
+  const list = (await res.json()).cables;
+  if (!list?.length || list.some(c => !c.id || !c.name || !c.fields || !c.lines))
+    throw new Error('templates.json に id / name / fields / lines がそろっていない項目があります');
+  return Object.fromEntries(list.map(c => [c.id, c]));
+}
 
 const cableValues = type => ({ ...CABLES[type].defaults, withDate: true, ...drafts[type] });
 const todayText = () => {
@@ -870,50 +850,34 @@ const todayText = () => {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
-/** 空欄の項目はラベルに出さない */
-function cableLabel(type, info, today) {
-  const lines = [];
-  const add = (style, ...parts) => {
-    const text = parts.map(p => (p ?? '').trim()).filter(Boolean).join('  ');
-    if (text) lines.push([text, { ...newStyle(), ...style }]);
-  };
-  const big = { size: 2, bold: true };
-  const { end } = CABLES[type];
-  const speed = (info.speed ?? '').trim();
-  let icon = type;
-  if (type === 'hdmi') {
-    add(big, info.version ? `HDMI ${info.version.trim()}` : '');
-    add({}, info.video);
-  } else if (type === 'lan') {
-    add(big, info.category, speed);
-    add({}, info.wiring);
-  } else {
-    const short = n => n.replace('USB-', '').replace('Type-', '');
-    add(big, [end, (info.other ?? '').trim()].filter(Boolean).sort((a, b) => (a === 'USB-A' ? -1 : b === 'USB-A' ? 1 : 0))
-      .map(short).join('-'), speed);
-    add({}, info.pd, info.emarker, info.data);
-    if (type === 'usba') icon = speed === '' || speed === 'USB 2.0' ? 'usb2' : 'usb3';
-  }
-  const r = (info.resistance ?? '').trim();
-  add({}, r ? `抵抗 ${r}` : '', info.cableLength);
-  add({ size: 0 }, info.memo, info.withDate ? today : '');
-  return { text: lines.map(l => l[0]).join('\n'), styles: lines.map(l => l[1]), icon };
+/** USB の両端。"A-C" のように、USB-A を先にする */
+function endsText(end, other) {
+  return [end, (other ?? '').trim()].filter(Boolean).sort((a, b) => (a === 'USB-A' ? -1 : b === 'USB-A' ? 1 : 0))
+    .map(n => n.replace('USB-', '').replace('Type-', '')).join('-');
 }
 
-/** 種類のボタンに、いまのテープでの仕上がりをそのまま描く */
-function drawTiles() {
-  const s = spec();
-  const key = JSON.stringify([s.tape, s.font, s.frame, s.fill, s.center, $('tapeColor').value, drafts, todayText()]);
-  if (key === tilesKey) return;
-  tilesKey = key;
-  for (const button of $('types').children) {
-    const type = button.value;
-    const label = render({ ...s, ...cableLabel(type, cableValues(type), todayText()), sizeMm: 0, lengthMm: 0 });
-    const view = button.querySelector('canvas');
-    view.width = label.image.width; view.height = label.image.height;
-    view.getContext('2d').drawImage(label.image, 0, 0);
-    paintTape(view);
+/** {項目} を入力値に置き換える。空の項目を使う部分と、空になった行は出さない */
+function cableLabel(type, info, today) {
+  const template = CABLES[type];
+  const values = { ...info, date: info.withDate ? today : '' };
+  if (template.end) values.ends = endsText(template.end, info.other);
+  const lines = [];
+  for (const line of template.lines) {
+    const parts = line.text.map(part => {
+      let missing = false;
+      const filled = part.replace(/\{(\w+)\}/g, (_, key) => {
+        const value = String(values[key] ?? '').trim();
+        if (!value) missing = true;
+        return value;
+      });
+      return missing ? '' : filled;
+    }).filter(Boolean);
+    if (!parts.length) continue;
+    const size = WEIGHTS.findIndex(w => w[0] === line.size);
+    lines.push([parts.join('  '), { ...newStyle(), size: size < 0 ? 1 : size, bold: !!line.bold }]);
   }
+  const icon = template.iconBySpeed?.[(info.speed ?? '').trim()] ?? template.icon ?? '';
+  return { text: lines.map(l => l[0]).join('\n'), styles: lines.map(l => l[1]), icon };
 }
 
 function applyTemplate() {
@@ -926,64 +890,76 @@ function setField(key, value) {
   applyTemplate();
 }
 
+/** 候補があれば選ぶ欄、なければ打つ欄 */
+function fieldControl(f, value) {
+  const label = document.createElement('label');
+  const control = document.createElement(f.options && !f.free ? 'select' : 'input');
+  control.id = 'field-' + f.key;
+  if (control.tagName === 'SELECT') {
+    control.add(new Option('—', ''));
+    for (const option of f.options) control.add(new Option(option, option));
+  } else {
+    control.type = 'text';
+    control.placeholder = f.placeholder ?? '';
+  }
+  control.value = value;
+  control.oninput = () => setField(f.key, control.value);
+  label.append(f.name, control);
+  return label;
+}
+
 function showFields() {
   for (const button of $('types').children) button.setAttribute('aria-pressed', button.value === cableType);
-  $('fields').hidden = $('templateActions').hidden = !cableType;
-  document.body.classList.toggle('templating', !!cableType);
-  if (!cableType) return $('fields').replaceChildren();
+  $('modeFree').setAttribute('aria-pressed', !cableType);
+  $('modeCable').setAttribute('aria-pressed', !!cableType);
+  $('cablePanel').hidden = !cableType;
+  if (!cableType) return;
   const values = cableValues(cableType);
-  const rows = CABLES[cableType].fields.flatMap(f => {
-    const name = document.createElement('label');
-    name.textContent = f.name;
-    name.htmlFor = 'field-' + f.key;
-    const row = document.createElement('div');
-    row.className = 'row';
-    const input = document.createElement('input');
-    input.type = 'text'; input.id = 'field-' + f.key; input.value = values[f.key] ?? ''; input.placeholder = f.placeholder;
-    const chips = f.options.map(option => {
-      const chip = document.createElement('button');
-      chip.type = 'button'; chip.textContent = option;
-      // もう一度押すと外れる
-      chip.onclick = () => { input.value = input.value === option ? '' : option; change(); };
-      return chip;
-    });
-    const mark = () => chips.forEach(c => c.setAttribute('aria-pressed', c.textContent === input.value));
-    const change = () => { mark(); setField(f.key, input.value); };
-    input.oninput = change;
-    mark();
-    row.append(...chips, input);
-    return [name, row];
-  });
   const date = document.createElement('label');
   date.className = 'chip';
   const box = document.createElement('input');
   box.type = 'checkbox'; box.checked = values.withDate;
   box.onchange = () => setField('withDate', box.checked);
   date.append(box, '今日の日付を入れる');
-  const holder = document.createElement('div');
-  holder.className = 'row';
-  holder.append(date);
-  $('fields').replaceChildren(...rows, document.createElement('span'), holder);
+  $('fields').replaceChildren(...CABLES[cableType].fields.map(f => fieldControl(f, values[f.key] ?? '')), date);
 }
 
+/** 自由入力の内容は取っておき、戻ったときに元どおりにする */
 function chooseType(type) {
-  if (type && !cableType) beforeTemplate = { ...spec(), styles: styles.map(x => ({ ...x })) };
+  if (type && !cableType) {
+    const { text, icon, mode, bright, zoom, stretch, dx, dy, negative } = spec();
+    beforeTemplate = { text, icon, mode, bright, zoom, stretch, dx, dy, negative, styles: styles.map(x => ({ ...x })) };
+  }
+  const leaving = !type && cableType;
   cableType = type;
   showFields();
-  if (type) applyTemplate();
+  if (type) {
+    save('tepra.cableType', type);
+    applyTemplate();
+  } else if (leaving) setEntry({ ...spec(), ...beforeTemplate });
 }
 
-function setupTemplates() {
-  $('types').replaceChildren(...Object.entries(CABLES).map(([type, cable]) => {
+async function setupTemplates() {
+  $('modeFree').onclick = () => { chooseType(''); $('text').focus(); };
+  let failure = 'テンプレートを読み込んでいます。';
+  $('modeCable').onclick = () => {
+    if (failure) return message(failure, true);
+    const last = load('tepra.cableType', '');
+    if (!cableType) chooseType(CABLES[last] ? last : Object.keys(CABLES)[0]);
+  };
+  try {
+    CABLES = await loadTemplates();
+  } catch (e) {
+    failure = 'テンプレートを読み込めませんでした: ' + e.message;
+    return;
+  }
+  failure = '';
+  $('types').replaceChildren(...Object.values(CABLES).map(cable => {
     const button = document.createElement('button');
-    button.type = 'button'; button.value = type;
-    button.setAttribute('aria-pressed', 'false');
-    button.append(document.createElement('canvas'), cable.name);
-    button.onclick = () => chooseType(type);
+    button.type = 'button'; button.value = cable.id; button.textContent = cable.name;
+    button.onclick = () => chooseType(cable.id);
     return button;
   }));
-  $('templateDone').onclick = () => chooseType('');
-  $('templateUndo').onclick = () => { chooseType(''); setEntry(beforeTemplate); $('text').focus(); };
 }
 
 // ---------- 起動 ----------
@@ -1056,7 +1032,7 @@ async function start() {
     if (!(e.ctrlKey || e.metaKey)) return;
     // 押しっぱなしでも 1 回だけ
     if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) print(); }
-    if (e.key.toLowerCase() === 'k') { e.preventDefault(); $('types').firstChild.focus(); }
+    if (e.key.toLowerCase() === 'k') { e.preventDefault(); (cableType ? $('modeFree') : $('modeCable')).click(); }
   });
 
   await Promise.all(Object.entries(images).map(([id, url]) => loadImage(id, url)));

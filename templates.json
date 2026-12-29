@@ -1,0 +1,128 @@
+{
+  "cables": [
+    {
+      "id": "usbc",
+      "name": "Type-C",
+      "icon": "usbc",
+      "end": "Type-C",
+      "defaults": {"other": "Type-C", "speed": "USB 2.0", "pd": "PD 60W(3A)"},
+      "fields": [
+        {"key": "other", "name": "反対側", "options": ["Type-C", "USB-A"]},
+        {"key": "speed", "name": "速度", "options": ["USB 2.0", "5Gbps", "10Gbps", "20Gbps", "40Gbps"]},
+        {"key": "pd", "name": "PD (給電)", "options": ["PDなし", "PD 60W(3A)", "PD 100W(5A)", "PD 240W(5A)"]},
+        {"key": "emarker", "name": "eMarker", "options": ["eMarkerあり", "eMarkerなし"]},
+        {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
+        {"key": "resistance", "name": "抵抗値", "placeholder": "例: 120mΩ"},
+        {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
+        {"key": "memo", "name": "メモ", "placeholder": "例: 車用"}
+      ],
+      "lines": [
+        {"text": ["{ends}", "{speed}"], "size": "大", "bold": true},
+        {"text": ["{pd}", "{emarker}", "{data}"]},
+        {"text": ["抵抗 {resistance}", "{cableLength}"]},
+        {"text": ["{memo}", "{date}"], "size": "小"}
+      ]
+    },
+    {
+      "id": "lightning",
+      "name": "Lightning",
+      "icon": "lightning",
+      "end": "Lightning",
+      "defaults": {"other": "USB-A", "data": "データ可"},
+      "fields": [
+        {"key": "other", "name": "反対側", "options": ["USB-A", "Type-C"]},
+        {"key": "pd", "name": "急速充電", "options": ["PD対応", "PD非対応"]},
+        {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
+        {"key": "resistance", "name": "抵抗値", "placeholder": "例: 120mΩ"},
+        {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
+        {"key": "memo", "name": "メモ", "placeholder": "例: 車用"}
+      ],
+      "lines": [
+        {"text": ["{ends}", "{speed}"], "size": "大", "bold": true},
+        {"text": ["{pd}", "{emarker}", "{data}"]},
+        {"text": ["抵抗 {resistance}", "{cableLength}"]},
+        {"text": ["{memo}", "{date}"], "size": "小"}
+      ]
+    },
+    {
+      "id": "microb",
+      "name": "Micro-B",
+      "icon": "microb",
+      "end": "Micro-B",
+      "defaults": {"other": "USB-A", "speed": "USB 2.0", "data": "データ可"},
+      "fields": [
+        {"key": "other", "name": "反対側", "options": ["USB-A", "Type-C"]},
+        {"key": "speed", "name": "速度", "options": ["USB 2.0", "5Gbps"]},
+        {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
+        {"key": "resistance", "name": "抵抗値", "placeholder": "例: 120mΩ"},
+        {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
+        {"key": "memo", "name": "メモ", "placeholder": "例: 車用"}
+      ],
+      "lines": [
+        {"text": ["{ends}", "{speed}"], "size": "大", "bold": true},
+        {"text": ["{pd}", "{emarker}", "{data}"]},
+        {"text": ["抵抗 {resistance}", "{cableLength}"]},
+        {"text": ["{memo}", "{date}"], "size": "小"}
+      ]
+    },
+    {
+      "id": "usba",
+      "name": "USB (その他)",
+      "icon": "usb2",
+      "end": "USB-A",
+      "iconBySpeed": {"5Gbps": "usb3", "10Gbps": "usb3"},
+      "defaults": {"other": "USB-B", "speed": "USB 2.0"},
+      "fields": [
+        {"key": "other", "name": "反対側", "options": ["USB-A", "USB-B", "Mini-B"]},
+        {"key": "speed", "name": "速度", "options": ["USB 2.0", "5Gbps", "10Gbps"]},
+        {"key": "data", "name": "データ通信", "options": ["データ可", "充電のみ"]},
+        {"key": "resistance", "name": "抵抗値", "placeholder": "例: 120mΩ"},
+        {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
+        {"key": "memo", "name": "メモ", "placeholder": "例: 車用"}
+      ],
+      "lines": [
+        {"text": ["{ends}", "{speed}"], "size": "大", "bold": true},
+        {"text": ["{pd}", "{emarker}", "{data}"]},
+        {"text": ["抵抗 {resistance}", "{cableLength}"]},
+        {"text": ["{memo}", "{date}"], "size": "小"}
+      ]
+    },
+    {
+      "id": "hdmi",
+      "name": "HDMI",
+      "icon": "hdmi",
+      "defaults": {"version": "2.0"},
+      "fields": [
+        {"key": "version", "name": "規格", "options": ["1.4", "2.0", "2.1"]},
+        {"key": "video", "name": "映像", "options": ["4K30", "4K60", "4K120", "8K60"]},
+        {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
+        {"key": "memo", "name": "メモ", "placeholder": "例: 車用"}
+      ],
+      "lines": [
+        {"text": ["HDMI {version}"], "size": "大", "bold": true},
+        {"text": ["{video}"]},
+        {"text": ["抵抗 {resistance}", "{cableLength}"]},
+        {"text": ["{memo}", "{date}"], "size": "小"}
+      ]
+    },
+    {
+      "id": "lan",
+      "name": "LAN",
+      "icon": "lan",
+      "defaults": {"category": "Cat6"},
+      "fields": [
+        {"key": "category", "name": "カテゴリ", "options": ["Cat5e", "Cat6", "Cat6A", "Cat7", "Cat8"]},
+        {"key": "speed", "name": "速度", "options": ["100M", "1G", "2.5G", "10G"]},
+        {"key": "wiring", "name": "結線", "options": ["ストレート", "クロス"]},
+        {"key": "cableLength", "name": "ケーブル長", "placeholder": "例: 1m", "free": true},
+        {"key": "memo", "name": "メモ", "placeholder": "例: 車用"}
+      ],
+      "lines": [
+        {"text": ["{category}", "{speed}"], "size": "大", "bold": true},
+        {"text": ["{wiring}"]},
+        {"text": ["抵抗 {resistance}", "{cableLength}"]},
+        {"text": ["{memo}", "{date}"], "size": "小"}
+      ]
+    }
+  ]
+}
