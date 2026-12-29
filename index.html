@@ -89,6 +89,7 @@
   <div class="row">
     <label>テープ幅 <select id="tapeWidth"></select></label>
     <button id="readTape" type="button">本体から読み取る</button>
+    <label>テープの色 <select id="tapeColor"></select></label>
   </div>
 </header>
 <main>
@@ -128,6 +129,7 @@
       <label>明るさ <input type="range" id="bright" min="-50" max="50" step="5" value="0"></label>
       <label>拡大 <input type="range" id="zoom" min="20" max="400" step="5" value="100"></label>
       <label>横の伸び <input type="range" id="stretch" min="50" max="200" step="5" value="100"></label>
+      <label class="chip"><input type="checkbox" id="imageInvert">白黒を反転</label>
       <button id="resetPlace" type="button">位置と大きさを戻す</button>
       <span class="hint">プレビューはドラッグで画像を移動、ホイールで拡大縮小</span>
     </div>
@@ -181,6 +183,12 @@ const ICONS = [['usb2', 'USB 2.0'], ['usb3', 'USB 3.0'], ['usbc', 'Type-C'], ['m
   ['lightning', 'Lightning'], ['hdmi', 'HDMI'], ['lan', 'LAN']];
 const FONTS = ['Hiragino Sans', 'Hiragino Maru Gothic ProN', 'Hiragino Mincho ProN', 'YuGothic', 'Yu Gothic',
   'BIZ UDGothic', 'BIZ UDPGothic', 'Meiryo', 'Osaka', 'MS Gothic', 'Menlo', 'Consolas', 'Helvetica Neue', 'Arial'];
+// 画面で仕上がりを見るための色 [ID, 名前, テープ (null は透明), 文字]。印刷データには関係しない
+const COLORS = [['white', '白に黒文字', '#ffffff', '#111111'], ['clear', '透明に黒文字', null, '#111111'],
+  ['yellow', '黄に黒文字', '#ffd92e', '#111111'], ['red', '赤に黒文字', '#f0605d', '#111111'],
+  ['blue', '青に黒文字', '#62a8ea', '#111111'], ['green', '緑に黒文字', '#62c58b', '#111111'],
+  ['pink', 'ピンクに黒文字', '#f7a8c4', '#111111'], ['black-white', '黒に白文字', '#1b1b1f', '#ffffff'],
+  ['black-gold', '黒に金文字', '#1b1b1f', '#d9b45a'], ['clear-white', '透明に白文字', null, '#ffffff']];
 const VENDOR_ID = 0x0d8a; // KING JIM
 // 本体が返すテープ幅の番号 -> mm (0 はテープなし)
 const TAPE_CODES = { 0: 0, 11: 4, 1: 6, 2: 9, 3: 12, 4: 18, 5: 24, 6: 36 };
@@ -218,6 +226,31 @@ function threshold(c, level = 128) {
     p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
   }
   g.putImageData(d, 0, 0);
+}
+
+/** 白と黒を入れ替える */
+function invertColors(c) {
+  const g = c.getContext('2d');
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) for (let j = 0; j < 3; j++) p[i + j] = 255 - p[i + j];
+  g.putImageData(d, 0, 0);
+}
+
+/** プレビューを選んだテープと文字の色にする */
+function paintTape(view) {
+  const [, , tape, ink] = COLORS.find(c => c[0] === $('tapeColor').value) ?? COLORS[0];
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const front = [...rgb(ink), 255], back = tape ? [...rgb(tape), 255] : [0, 0, 0, 0];
+  const g = view.getContext('2d');
+  const d = g.getImageData(0, 0, view.width, view.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const colour = p[i] < 128 ? front : back;
+    for (let j = 0; j < 4; j++) p[i + j] = colour[j];
+  }
+  g.putImageData(d, 0, 0);
+  // 透明テープは市松模様。白文字のときは暗くして読めるようにする
+  const [a, b] = ink === '#ffffff' ? ['#4a4d57', '#5a5d68'] : ['#ffffff', '#d9dbe1'];
+  view.style.background = tape ?? `repeating-conic-gradient(${a} 0 25%, ${b} 0 50%) 0 0 / 14px 14px`;
 }
 
 function drawBuiltIn(id, name, k) {
@@ -346,6 +379,7 @@ function drawPicture(g, box, picture, spec, tall) {
   // ドラッグ中は軽い処理にする
   if (spec.mode) toDots1bit(c, dragging ? 'photo' : spec.mode, spec.bright);
   else threshold(c, 153 - spec.bright * 1.5);
+  if (spec.negative) invertColors(c);
   g.drawImage(c, left, top);
 }
 
@@ -617,7 +651,7 @@ const message = (text, warn = false) => { $('info').textContent = text; $('info'
 const spec = () => ({ text: $('text').value, font: $('font').value, styles, center: $('center').checked,
   frame: $('frame').checked, sizeMm: +$('size').value, icon: $('icon').value === 'image' ? imageId : $('icon').value,
   lengthMm: +$('length').value, mode: $('imageMode').value, bright: +$('bright').value,
-  zoom: $('zoom').value / 100, stretch: $('stretch').value / 100, dx: offset.x, dy: offset.y, fill: $('fill').checked,
+  negative: $('imageInvert').checked, zoom: $('zoom').value / 100, stretch: $('stretch').value / 100, dx: offset.x, dy: offset.y, fill: $('fill').checked,
   tape: +$('tapeWidth').value });
 
 function update() {
@@ -632,8 +666,9 @@ function update() {
   $('print').disabled = !current || printing;
   view.classList.toggle('movable', !!current?.picture);
   $('imageControls').hidden = $('icon').value !== 'image';
+  if (current) g.drawImage(current.image, 0, 0);
+  paintTape(view);
   if (!current) return message('文字を入力するか、左の絵を選んでください。');
-  g.drawImage(current.image, 0, 0);
   const tape = `テープ ${(current.lengthMm / 10).toFixed(1)}cm`;
   if (!current.lines) return message(`画像のみ / ${tape}`);
   let text = `${current.lines} 行 / 一番小さい文字 約 ${current.smallestMm.toFixed(1)}mm / ${tape}`;
@@ -706,6 +741,7 @@ async function importImage(file) {
   selectIcon(id);
   $('imageMode').value = looksShaded(c) ? 'illust' : '';
   $('bright').value = 0;
+  $('imageInvert').checked = false;
   place();
   update();
 }
@@ -786,6 +822,7 @@ function loadEntry(h) {
   $('size').value = h.sizeMm; $('length').value = h.lengthMm;
   $('imageMode').value = h.mode ?? (h.photo ? 'photo' : '');
   $('bright').value = h.bright ?? 0;
+  $('imageInvert').checked = !!h.negative;
   place(h.zoom ?? 1, h.stretch ?? 1, h.dx ?? 0, h.dy ?? 0);
   $('fill').checked = !!h.fill;
   selectIcon(h.icon ?? '');
@@ -849,13 +886,14 @@ function installed(name) {
 function saveSettings() {
   save('tepra.settings', { font: $('font').value, center: $('center').checked, confirm: $('confirm').checked,
     frame: $('frame').checked, sizeMm: +$('size').value, lengthMm: +$('length').value, tape: +$('tapeWidth').value,
-    fill: $('fill').checked });
+    fill: $('fill').checked, color: $('tapeColor').value });
 }
 
 async function start() {
   const fonts = FONTS.filter(installed);
   for (const f of fonts.length ? fonts : ['sans-serif']) $('font').add(new Option(f, f));
   Object.keys(TAPES).forEach(mm => $('tapeWidth').add(new Option(`${mm}mm`, mm)));
+  COLORS.forEach(([id, name]) => $('tapeColor').add(new Option(name, id)));
   SIZES_MM.forEach(mm => $('size').add(new Option(mm ? `${mm}mm` : '自動', mm)));
   LENGTHS_MM.forEach(mm => $('length').add(new Option(mm ? `${mm / 10}cm` : '自動', mm)));
   WEIGHTS.forEach(([name], i) => $('lineSize').add(new Option(name, i)));
@@ -869,13 +907,15 @@ async function start() {
   $('size').value = settings.sizeMm; $('length').value = settings.lengthMm;
   $('tapeWidth').value = settings.tape ?? 12;
   $('fill').checked = !!settings.fill;
+  if (COLORS.some(c => c[0] === settings.color)) $('tapeColor').value = settings.color;
 
-  for (const id of ['tapeWidth', 'font', 'size', 'length', 'center', 'frame', 'fill', 'confirm']) $(id).addEventListener('change', () => {
+  for (const id of ['tapeWidth', 'font', 'size', 'length', 'center', 'frame', 'fill', 'confirm', 'tapeColor']) $(id).addEventListener('change', () => {
     saveSettings();
     update();
   });
   $('icon').addEventListener('change', update);
   $('imageMode').addEventListener('change', update);
+  $('imageInvert').addEventListener('change', update);
   $('bright').addEventListener('change', update);
   for (const id of ['zoom', 'stretch']) $(id).addEventListener('change', update);
   setupDrag();
