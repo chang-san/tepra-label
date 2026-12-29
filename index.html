@@ -17,10 +17,10 @@
          background: var(--bg); color: var(--text); }
   .app { max-width: 1240px; margin: 0 auto; padding: 16px 20px 28px; display: grid;
          grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
-  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  header { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   h1 { font-size: 18px; margin: 0; letter-spacing: .02em; display: flex; gap: 10px; align-items: center; }
   h1 small { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 10px; }
-  main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  main { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
           box-shadow: 0 1px 2px #0000000a; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
@@ -47,7 +47,7 @@
 
   #tape { background: var(--mat) radial-gradient(var(--dot) 1px, transparent 1px) 0 0 / 16px 16px;
           border-radius: 10px; padding: 28px 16px; min-height: 180px; display: flex; align-items: center; justify-content: center; }
-  #preview { display: block; background: #fff; image-rendering: pixelated; padding: 6px 0; border-radius: 3px;
+  #preview { display: block; max-width: 100%; background: #fff; image-rendering: pixelated; border-radius: 3px;
              box-shadow: 0 8px 24px #0000002e, 0 1px 3px #0000002e; }
   #preview.movable { cursor: move; touch-action: none; }
   #info { color: var(--sub); font-size: 13px; text-align: center; }
@@ -64,7 +64,7 @@
   #print:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
   #print:disabled { background: var(--line); border-color: var(--line); color: var(--sub); box-shadow: none; cursor: default; }
 
-  aside { position: sticky; top: 12px; }
+  aside { grid-column: 2; grid-row: 2; position: sticky; top: 12px; }
   aside h2 { font-size: 13px; color: var(--sub); margin: 0; }
   #history { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: calc(100vh - 160px); }
   #history:empty::after { content: "印刷するとここに残ります"; color: var(--sub); font-size: 12px; }
@@ -78,7 +78,7 @@
            box-shadow: 0 24px 60px #0006; }
   dialog::backdrop { background: #0007; }
   dialog form { display: grid; grid-template-columns: auto 220px; gap: 8px 12px; align-items: center; }
-  @media (max-width: 860px) { .app { grid-template-columns: 1fr; padding: 12px; } aside { position: static; } }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; padding: 12px; } aside { grid-column: 1; grid-row: auto; position: static; } header, main { grid-row: auto; } }
   @media (max-width: 480px) { dialog form { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -173,6 +173,7 @@
 
 <script>
 'use strict';
+const PX_PER_MM = 10; // プレビューの拡大率。テープ幅に比例した高さで見せる
 const DPI = 360, SIDE = 20, MIN_AUTO = 30, MAX_AUTO = 200, INK = 0.92;
 const WEIGHTS = [['小', .75], ['標準', 1], ['大', 1.5], ['特大', 2]];
 const SIZES_MM = [0, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 12, 16, 24];
@@ -664,7 +665,12 @@ function update() {
   const view = $('preview'), [tall] = TAPES[s.tape];
   view.width = current ? current.image.width : toDots(45);
   view.height = tall;
-  view.style.width = `min(100%, ${view.width * 240 / tall}px)`;
+  // 長いラベルは画面の幅に収まるまで、縦横そろえて縮める
+  const room = $('tape').clientWidth - 32;
+  const pxPerMm = Math.min(PX_PER_MM, room / toMm(view.width));
+  view.style.width = `${toMm(view.width) * pxPerMm}px`;
+  // 上下の余白は、テープのうち印字できない部分
+  view.style.padding = `${Math.max(0, s.tape - toMm(tall)) / 2 * pxPerMm}px 0`;
   const g = view.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, view.width, tall);
   $('print').disabled = !current || printing;
@@ -955,6 +961,7 @@ async function start() {
   update();
   $('readTape').onclick = () => syncTape(true);
   // テープを入れ替えて画面に戻ってきたときにも合わせる
+  window.addEventListener('resize', update);
   window.addEventListener('focus', () => { if (!printing) syncTape(); });
   syncTape();
 }
