@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>テプラ ラベル印刷 (SR920)</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 12px; display: grid;
+         grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; }
+  main, aside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .row[hidden] { display: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  textarea { font-size: 18px; min-height: 160px; padding: 8px; white-space: pre; }
+  select, button, input { font: inherit; }
+  button { padding: 4px 12px; }
+  #print { align-self: flex-end; padding: 8px 28px; font-weight: bold; }
+  #tape { background: #ccc; padding: 10px; }
+  #preview.movable { cursor: move; touch-action: none; }
+  #preview { display: block; margin: 0 auto; background: #fff; image-rendering: pixelated; padding: 6px 0; }
+  #info.warn { color: #c0392b; }
+  #history { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: 75vh; }
+  #history li { display: flex; gap: 4px; border-bottom: 1px solid #8884; }
+  #history button.recall { flex: 1; text-align: left; border: 0; background: none; color: inherit;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; }
+  #history button.del { border: 0; background: none; color: inherit; cursor: pointer; }
+  dialog form { display: grid; grid-template-columns: auto 220px; gap: 8px 12px; align-items: center; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <label>テープ幅 <select id="tapeWidth"></select></label>
+    <select id="font" aria-label="フォント"></select>
+    <label>大きさ <select id="size"></select></label>
+    <label>長さ <select id="length"></select></label>
+    <label><input type="checkbox" id="center"> 中央寄せ</label>
+    <label><input type="checkbox" id="frame"> 枠</label>
+    <label><input type="checkbox" id="fill"> 文字をいっぱいに</label>
+    <label><input type="checkbox" id="confirm"> 印刷前に確認</label>
+  </div>
+  <div class="row">
+    <button id="cableOpen">ケーブル入力… (⌘K / Ctrl+K)</button>
+    <label>左の絵 <select id="icon"></select></label>
+    <label>画像を開く <input type="file" id="file" accept="image/*"></label>
+    <span>(画像は貼り付けも可。文字を空にすると画像だけを印刷)</span>
+  </div>
+  <div class="row" id="imageControls" hidden>
+    <label>画像の表現 <select id="imageMode"><option value="">くっきり (ロゴ向け)</option><option value="illust">線を残す (イラスト向け)</option><option value="photo">点で濃淡 (写真向け)</option></select></label>
+    <label>明るさ <input type="range" id="bright" min="-50" max="50" step="5" value="0"></label>
+    <label>拡大 <input type="range" id="zoom" min="20" max="400" step="5" value="100"></label>
+    <label>横の伸び <input type="range" id="stretch" min="50" max="200" step="5" value="100"></label>
+    <button id="resetPlace" type="button">位置と大きさを戻す</button>
+    <span>プレビューはドラッグで画像を移動、ホイールで拡大縮小。</span>
+  </div>
+  <textarea id="text" spellcheck="false" autofocus></textarea>
+  <div class="row">
+    <span>カーソルの行:</span>
+    <select id="lineSize" aria-label="行の大きさ"></select>
+    <label><input type="checkbox" id="bold"> 太字</label>
+    <label><input type="checkbox" id="underline"> 下線</label>
+    <label><input type="checkbox" id="invert"> 白抜き</label>
+  </div>
+  <div id="tape"><canvas id="preview" width="637" height="144"></canvas></div>
+  <div id="info"></div>
+  <button id="print">印刷 (⌘/Ctrl+Enter)</button>
+</main>
+<aside>
+  <strong>履歴</strong>
+  <ul id="history"></ul>
+</aside>
+
+<dialog id="cable">
+  <form method="dialog">
+    <label for="endA">端子 (片側)</label><input id="endA" list="ends">
+    <label for="endB">端子 (反対側)</label><input id="endB" list="ends">
+    <label for="speed">速度・規格</label><input id="speed" list="speeds">
+    <label for="pd">PD (給電)</label><input id="pd" list="pds">
+    <label for="emarker">eMarker</label><input id="emarker" list="emarkers">
+    <label for="data">データ通信</label><input id="data" list="datas">
+    <label for="resistance">抵抗値</label><input id="resistance" placeholder="例: 120mΩ">
+    <label for="cableLength">長さ</label><input id="cableLength" placeholder="例: 1m">
+    <label for="memo">メモ</label><input id="memo" placeholder="例: 車用">
+    <span></span><label><input type="checkbox" id="withDate"> 今日の日付を入れる</label>
+    <span></span><span class="row"><button value="ok">ラベルに反映</button><button value="cancel" formnovalidate>キャンセル</button></span>
+  </form>
+  <datalist id="ends"><option>USB-A</option><option>Type-C</option><option>Micro-B</option><option>Lightning</option></datalist>
+  <datalist id="speeds"><option>USB 2.0</option><option>5Gbps</option><option>10Gbps</option><option>20Gbps</option><option>40Gbps</option></datalist>
+  <datalist id="pds"><option>PDなし</option><option>PD 60W(3A)</option><option>PD 100W(5A)</option><option>PD 240W(5A)</option></datalist>
+  <datalist id="emarkers"><option>eMarkerあり</option><option>eMarkerなし</option></datalist>
+  <datalist id="datas"><option>データ可</option><option>充電のみ</option></datalist>
+</dialog>
+
+<script>
+'use strict';
+const DPI = 360, SIDE = 20, MIN_AUTO = 30, MAX_AUTO = 200, INK = 0.92;
+const WEIGHTS = [['小', .75], ['標準', 1], ['大', 1.5], ['特大', 2]];
+const SIZES_MM = [0, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 12, 16, 24];
+// テープ幅(mm) -> [印字できる縦のドット数, 送るドット数]。ドライバーの出力で確認した値
+const TAPES = { 4: [43, 48], 6: [72, 72], 9: [107, 112], 12: [144, 144], 18: [215, 216], 24: [287, 288], 36: [384, 384] };
+const LENGTHS_MM = [0, 30, 35, 40, 45, 50, 60, 80, 100];
+const ICONS = [['usb2', 'USB 2.0'], ['usb3', 'USB 3.0'], ['usbc', 'Type-C'], ['microb', 'Micro-B'],
+  ['lightning', 'Lightning'], ['hdmi', 'HDMI'], ['lan', 'LAN']];
+const FONTS = ['Hiragino Sans', 'Hiragino Maru Gothic ProN', 'Hiragino Mincho ProN', 'YuGothic', 'Yu Gothic',
+  'BIZ UDGothic', 'BIZ UDPGothic', 'Meiryo', 'Osaka', 'MS Gothic', 'Menlo', 'Consolas', 'Helvetica Neue', 'Arial'];
+const VENDOR_ID = 0x0d8a; // KING JIM
+
+const $ = id => document.getElementById(id);
+const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+const newStyle = () => ({ size: 1, bold: false, underline: false, invert: false });
+const toMm = dots => dots * 25.4 / DPI;
+const toDots = mm => Math.floor(mm * DPI / 25.4);
+const splitLines = text => text.replace(/\r/g, '').replace(/\n+$/, '').split('\n');
+
+let offset = { x: 0, y: 0 }, dragging = false; // 画像の位置 (印字の高さを 1 とする)
+let styles = [newStyle()], knownLines = [''], history_ = load('tepra.history', []);
+let images = load('tepra.images', {}), imageId = '', current = null, printing = false;
+let cableDraft = load('tepra.cable', { endA: 'USB-A', endB: 'Type-C', speed: '', pd: '', emarker: '', data: '',
+  resistance: '', cableLength: '', memo: '', withDate: true });
+const imageCache = new Map(); // id -> 読み込み済みの Image
+
+// ---------- 描画 ----------
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = g.strokeStyle = '#000';
+  return [c, g];
+}
+
+/** 画素を白か黒のどちらかにする */
+function threshold(c, level = 128) {
+  const g = c.getContext('2d');
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114 < level ? 0 : 255;
+    p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+}
+
+function drawBuiltIn(id, name, k) {
+  const [c, g] = canvas(Math.round(160 * k), Math.round(144 * k));
+  g.scale(k, k);
+  g.lineWidth = 7;
+  const poly = pts => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke(); };
+  const rect = (x, y, w, h) => g.fillRect(x, y, w, h);
+  const capsule = (x, y, w, h) => { g.beginPath(); g.roundRect(x, y, w, h, Math.min(w, h) / 2); };
+  if (id === 'usb2' || id === 'usb3') {
+    g.strokeRect(22, 14, 116, 70);
+    if (id === 'usb3') rect(36, 28, 88, 30);
+    else { g.lineWidth = 4; g.strokeRect(37, 29, 86, 24); for (let i = 0; i < 4; i++) rect(46 + i * 20, 53, 10, 12); }
+  } else if (id === 'usbc') {
+    capsule(14, 22, 132, 56); g.stroke(); capsule(38, 43, 84, 14); g.fill();
+  } else if (id === 'microb') {
+    poly([[20, 24], [140, 24], [140, 54], [118, 76], [42, 76], [20, 54]]); rect(40, 40, 80, 12);
+  } else if (id === 'lightning') {
+    capsule(52, 4, 56, 80); g.stroke(); for (let i = 0; i < 4; i++) rect(62 + i * 10, 28, 6, 34); rect(40, 68, 80, 22);
+  } else if (id === 'hdmi') {
+    poly([[10, 24], [150, 24], [150, 54], [124, 78], [36, 78], [10, 54]]); rect(34, 43, 92, 14);
+  } else if (id === 'lan') {
+    poly([[36, 10], [124, 10], [124, 70], [102, 70], [102, 86], [58, 86], [58, 70], [36, 70]]);
+    for (let i = 0; i < 6; i++) rect(48 + i * 12, 14, 6, 22);
+  }
+  const font = px => `bold ${px}px "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+  g.font = font(36);
+  g.font = font(36 * Math.min(1, 156 / g.measureText(name).width));
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(name, 80, 118);
+  return c;
+}
+
+function blur(a, w, h, sigma) {
+  const r = Math.max(1, Math.ceil(sigma * 2.5));
+  const kernel = Array.from({ length: r * 2 + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
+  const total = kernel.reduce((x, y) => x + y, 0);
+  const pass = (from, dx, dy) => {
+    const to = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let i = -r; i <= r; i++) {
+        const X = Math.min(w - 1, Math.max(0, x + i * dx)), Y = Math.min(h - 1, Math.max(0, y + i * dy));
+        v += from[Y * w + X] * kernel[i + r];
+      }
+      to[y * w + x] = v / total;
+    }
+    return to;
+  };
+  return pass(pass(a, 1, 0), 0, 1);
+}
+
+/** 灰色を点の密度にする。spread は [dx, dy, 誤差の割合] */
+function diffuse(a, w, h, spread) {
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, v = a[i] < 128 ? 0 : 255, err = a[i] - v;
+    a[i] = v;
+    for (const [dx, dy, part] of spread) {
+      if (x + dx >= 0 && x + dx < w && y + dy < h) a[(y + dy) * w + x + dx] += err * part;
+    }
+  }
+  return a;
+}
+const FLOYD = [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]];
+const ATKINSON = [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]].map(([x, y]) => [x, y, 1 / 8]);
+
+/** 写真やイラストを白黒にする。暗い画像がつぶれないように、明暗を広げて持ち上げてから点にする */
+function toDots1bit(c, mode, bright) {
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  const d = g.getImageData(0, 0, w, h), p = d.data;
+  const gray = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) gray[i] = p[i * 4] * .299 + p[i * 4 + 1] * .587 + p[i * 4 + 2] * .114;
+
+  const sorted = Float32Array.from(gray).sort();
+  const lo = sorted[Math.floor(w * h * .01)], range = Math.max(32, sorted[Math.floor(w * h * .99)] - lo);
+  const level = gray.map(v => Math.min(1, Math.max(0, (v - lo) / range)));
+  const illust = mode === 'illust';
+  const gamma = (illust ? .6 : .8) * 2 ** (-bright / 50);
+  const near = blur(level, w, h, 1.5), far = blur(level, w, h, 12);
+  const tone = level.map((v, i) => 255 * Math.min(1, Math.max(0,
+    v ** gamma + (illust ? .8 : .6) * (v - near[i]) + (illust ? .3 : .2) * (v - far[i]))));
+  const out = diffuse(tone, w, h, illust ? ATKINSON : FLOYD);
+
+  if (illust) { // 輪郭は黒い線として残す
+    const thin = blur(level, w, h, .8), wide = blur(level, w, h, 2.4);
+    for (let i = 0; i < w * h; i++) if (thin[i] - wide[i] < -.035) out[i] = 0;
+  }
+  for (let i = 0; i < w * h; i++) { p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = out[i]; p[i * 4 + 3] = 255; }
+  g.putImageData(d, 0, 0);
+}
+
+/** 中間の色が多ければ、ロゴではなく絵や写真とみなす */
+function looksShaded(c) {
+  const p = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let middle = 0;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114;
+    if (v > 40 && v < 215) middle++;
+  }
+  return middle / (p.length / 4) > .15;
+}
+
+/** 組み込みアイコンを高さ maxHeight 以内で描く。なければ null */
+function renderIcon(id, maxHeight) {
+  const found = ICONS.find(i => i[0] === id);
+  if (!found) return null;
+  const source = drawBuiltIn(id, found[1], maxHeight / 144); // 12mm テープを基準にした倍率
+  const h = Math.min(maxHeight, source.height), w = Math.floor(source.width * h / source.height);
+  const [c, g] = canvas(w, h);
+  g.drawImage(source, 0, 0, w, h);
+  threshold(c, 153);
+  return c;
+}
+
+/** 取り込んだ画像を box の中に置く。はみ出した分は切れる。見える部分だけを白黒にする */
+function drawPicture(g, box, picture, spec, tall) {
+  const { source, width, height } = picture;
+  const x = Math.round(box.x + (box.w - width) / 2 + spec.dx * tall);
+  const y = Math.round(box.y + (box.h - height) / 2 + spec.dy * tall);
+  const left = Math.max(box.x, x), top = Math.max(box.y, y);
+  const w = Math.min(box.x + box.w, x + width) - left, h = Math.min(box.y + box.h, y + height) - top;
+  if (w < 1 || h < 1) return;
+  const [c, cg] = canvas(w, h);
+  cg.imageSmoothingQuality = 'high';
+  cg.drawImage(source, x - left, y - top, width, height);
+  // ドラッグ中は軽い処理にする
+  if (spec.mode) toDots1bit(c, dragging ? 'photo' : spec.mode, spec.bright);
+  else threshold(c, 153 - spec.bright * 1.5);
+  g.drawImage(c, left, top);
+}
+
+function render(spec) {
+  const textless = !spec.text.trim(); // 画像だけのラベル
+  const lines = textless ? [] : splitLines(spec.text);
+  const st = lines.map((_, i) => spec.styles[i] ?? newStyle());
+  const [tall] = TAPES[spec.tape], k = tall / 144;
+  const side = Math.round(SIDE * k);
+  const inset = spec.frame ? Math.round(9 * k) : 0, height = tall - inset * 2;
+  // 画像だけのときは、テープの長さいっぱいまで横に使える
+  const maxWidth = textless ? toDots(spec.lengthMm > 0 ? spec.lengthMm : MAX_AUTO) - side * 2 : 220 * k;
+  let picture = null, icon = null, iconWidth = 0;
+  const source = spec.icon.startsWith('file:') && imageCache.get(spec.icon);
+  if (source) {
+    const fit = Math.min(height / source.height, maxWidth / source.width) * spec.zoom;
+    picture = { source, width: Math.max(1, Math.round(source.width * fit * spec.stretch)),
+      height: Math.max(1, Math.round(source.height * fit)) };
+    iconWidth = Math.floor(Math.min(picture.width, maxWidth));
+  } else if ((icon = renderIcon(spec.icon, height))) iconWidth = icon.width;
+  if (textless && !iconWidth) return null;
+  const iconSpace = iconWidth ? iconWidth + Math.round(16 * k) : 0;
+  const weights = st.map(s => WEIGHTS[s.size][1]);
+  const sum = weights.reduce((a, b) => a + b, 0);
+  let unit = height / sum, shrunk = false;
+  if (spec.sizeMm > 0) {
+    const wanted = spec.sizeMm * DPI / 25.4 / INK;
+    shrunk = wanted > unit * 1.001;
+    unit = Math.min(unit, wanted);
+  }
+
+  const [, mg] = canvas(1, 1);
+  const family = `"${spec.font}", sans-serif`;
+  const measured = lines.map((line, i) => {
+    const s = st[i], weight = s.bold ? 'bold' : 'normal';
+    // フォントごとに余白が違うので、実際の字面の高さを測って行の枠に合わせる
+    mg.font = `${weight} 1000px ${family}`;
+    const m = mg.measureText('国語Agj');
+    let ascent = m.actualBoundingBoxAscent / 1000, inkHeight = ascent + m.actualBoundingBoxDescent / 1000;
+    let ratio = s.underline || s.invert ? .82 : INK;
+    if (spec.fill && line.trim()) {
+      // その行の実際の字面で合わせる。"-" だけの行が巨大にならないよう、大文字の高さは下回らない
+      const own = mg.measureText(line), cap = mg.measureText('H');
+      const top = own.actualBoundingBoxAscent / 1000, size = top + own.actualBoundingBoxDescent / 1000;
+      inkHeight = Math.max(size, (cap.actualBoundingBoxAscent + cap.actualBoundingBoxDescent) / 1000);
+      ascent = top + (inkHeight - size) / 2;
+      // 行が複数なら、行どうしがくっつかないように少しだけ空ける
+      if (!s.underline && !s.invert) ratio = lines.length > 1 ? .94 : 1;
+    }
+    const ink = unit * weights[i] * ratio;
+    const em = ink / inkHeight;
+    const font = `${weight} ${em}px ${family}`;
+    mg.font = font;
+    return { font, ink, baseline: ascent * em, width: mg.measureText(line).width, pad: s.invert ? 8 * k : 0 };
+  });
+
+  let lengthMm = spec.lengthMm;
+  if (lengthMm <= 0) {
+    const needed = side * 2 + (textless ? iconWidth : iconSpace + Math.max(...measured.map(m => m.width + m.pad * 2)));
+    lengthMm = Math.min(MAX_AUTO, Math.max(MIN_AUTO, Math.ceil(toMm(needed + 2))));
+  }
+  const total = toDots(lengthMm);
+  const [c, g] = canvas(total, tall);
+  let left = side;
+  const right = total - side;
+  if (spec.frame) { g.lineWidth = 4 * k; g.strokeRect(2 * k, 2 * k, total - 5 * k, tall - 5 * k); }
+  if (picture) {
+    const box = textless ? { x: inset, y: inset, w: total - inset * 2, h: height }
+      : { x: left, y: inset, w: iconWidth, h: height };
+    drawPicture(g, box, picture, spec, tall);
+  } else if (icon) {
+    g.drawImage(icon, textless ? Math.floor((total - icon.width) / 2) : left, Math.floor((tall - icon.height) / 2));
+  }
+  left += iconSpace;
+
+  let y = inset + (height - unit * sum) / 2, squeeze = 1, smallest = Infinity;
+  lines.forEach((line, i) => {
+    const s = st[i], slot = unit * weights[i], m = measured[i];
+    const usable = right - left - m.pad * 2;
+    const scale = Math.min(1, usable / Math.max(1, m.width));
+    const x = spec.center ? left + (right - left - m.width * scale) / 2 : left + m.pad;
+    g.fillStyle = '#000';
+    if (s.invert) g.fillRect(left, y, right - left, slot - 1);
+    const textTop = s.underline ? (slot - m.ink) / 3 : (slot - m.ink) / 2;
+    g.save();
+    g.translate(x, y + textTop + m.baseline);
+    g.scale(scale, 1);
+    g.font = m.font; g.textBaseline = 'alphabetic';
+    g.fillStyle = s.invert ? '#fff' : '#000';
+    g.fillText(line, 0, 0);
+    g.restore();
+    if (s.underline) { g.fillStyle = s.invert ? '#fff' : '#000'; g.fillRect(x, y + slot - 4 * k, m.width * scale, 3 * k); }
+    if (line.trim()) { squeeze = Math.min(squeeze, scale); smallest = Math.min(smallest, m.ink); }
+    y += slot;
+  });
+  threshold(c);
+  return { image: c, tape: spec.tape, picture: !!picture, lines: lines.length, smallestMm: toMm(smallest === Infinity ? 0 : smallest), squeeze, shrunk, lengthMm };
+}
+
+// ---------- 印刷データ ----------
+/** 1B 7B <len> <本体> <合計の下位 8 bit> 7D */
+const packet = body => [0x1b, 0x7b, body.length + 2, ...body, body.reduce((a, b) => a + b, 0) & 255, 0x7d];
+const le = (value, bytes) => Array.from({ length: bytes }, (_, i) => (value >> (8 * i)) & 255);
+
+/** 白黒画像を SR920 に送るバイト列にする。横 1 ドットが 1 ライン */
+function encode(image, tape) {
+  const [tall, dots] = TAPES[tape];
+  const w = image.width;
+  const px = image.getContext('2d').getImageData(0, 0, w, tall).data;
+  const rows = [];
+  let blank = -1;
+  for (let x = 0; x < w; x++) {
+    const row = new Uint8Array(dots / 8);
+    for (let i = 0; i < tall; i++) {
+      if (px[((tall - 1 - i) * w + x) * 4] < 128) {
+        row[i >> 3] |= 0x80 >> (i & 7);
+        if (blank < 0) blank = x;
+      }
+    }
+    rows.push(row);
+  }
+  const bytes = [
+    ...packet([0x7b, 0, 0, 0x53, 0x54, tape, 0x68, 1, 1, 0, 1, 1, 0, 0, 0]),
+    ...packet([0x43, 2, 2, 1, 1]),
+    ...packet([0x44, 5]),
+    ...packet([0x47]),
+    ...packet([0x4c, ...le(w, 4)]),
+    ...packet([0x54, ...le(blank < 0 ? w : blank, 2)]),
+  ];
+  for (const row of rows) bytes.push(0x1b, 0x2e, 0, 0x0a, 0x0a, 1, ...le(dots, 2), ...row);
+  bytes.push(0x0c, ...packet([0x40]));
+  return new Uint8Array(bytes);
+}
+
+// ---------- USB ----------
+const timeout = (promise, ms, what) => Promise.race([promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(what + 'が時間切れです')), ms))]);
+
+async function findPrinter() {
+  if (!navigator.usb) throw new Error('このブラウザは USB に対応していません。Chrome か Edge で開いてください。');
+  const known = (await navigator.usb.getDevices()).find(d => d.vendorId === VENDOR_ID);
+  return known ?? await navigator.usb.requestDevice({ filters: [{ vendorId: VENDOR_ID }] });
+}
+
+async function send(device, data) {
+  await device.open();
+  try {
+    if (!device.configuration) await device.selectConfiguration(1);
+    let target;
+    for (const itf of device.configuration.interfaces) {
+      const out = itf.alternate.interfaceClass === 7 && itf.alternate.endpoints.find(e => e.direction === 'out');
+      if (out) target = { number: itf.interfaceNumber, endpoint: out.endpointNumber };
+    }
+    if (!target) throw new Error('プリンターの送信口が見つかりません。');
+    await device.claimInterface(target.number);
+    const result = await timeout(device.transferOut(target.endpoint, data), 20000, '送信');
+    if (result.status !== 'ok' || result.bytesWritten !== data.length)
+      throw new Error(`送信が途中で止まりました (${result.bytesWritten}/${data.length} バイト)`);
+  } finally {
+    await device.close();
+  }
+}
+
+// Windows はドライバーが USB を使うので、serve.ps1 から開いたときはそちらに送ってもらう
+const viaHelper = location.protocol === 'http:' && location.hostname === 'localhost';
+
+async function sendViaHelper(data) {
+  const res = await timeout(fetch('/print', { method: 'POST', body: data }), 30000, '送信');
+  if (!res.ok) throw new Error((await res.text()) || `送信に失敗しました (${res.status})`);
+}
+
+async function print() {
+  if (printing || !current) return;
+  printing = true;
+  $('print').disabled = true;
+  try {
+    const job = current, text = $('text').value;
+    if ($('confirm').checked &&
+        !window.confirm(`${job.tape}mm テープを ${(job.lengthMm / 10).toFixed(1)}cm 使って印刷します。よろしいですか？\n\n${text}`)) return;
+    const data = encode(job.image, job.tape);
+    if (viaHelper) await sendViaHelper(data);
+    else await send(await findPrinter(), data);
+    addHistory();
+    message('印刷データを送りました。');
+    $('text').select();
+  } catch (e) {
+    message('印刷できませんでした: ' + e.message, true);
+  } finally {
+    printing = false;
+    $('print').disabled = !current;
+  }
+}
+
+// ---------- 画面 ----------
+const message = (text, warn = false) => { $('info').textContent = text; $('info').className = warn ? 'warn' : ''; };
+const spec = () => ({ text: $('text').value, font: $('font').value, styles, center: $('center').checked,
+  frame: $('frame').checked, sizeMm: +$('size').value, icon: $('icon').value === 'image' ? imageId : $('icon').value,
+  lengthMm: +$('length').value, mode: $('imageMode').value, bright: +$('bright').value,
+  zoom: $('zoom').value / 100, stretch: $('stretch').value / 100, dx: offset.x, dy: offset.y, fill: $('fill').checked,
+  tape: +$('tapeWidth').value });
+
+function update() {
+  const s = spec();
+  current = render(s);
+  const view = $('preview'), [tall] = TAPES[s.tape];
+  view.width = current ? current.image.width : toDots(45);
+  view.height = tall;
+  view.style.width = `min(100%, ${view.width * 240 / tall}px)`;
+  const g = view.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, view.width, tall);
+  $('print').disabled = !current || printing;
+  view.classList.toggle('movable', !!current?.picture);
+  $('imageControls').hidden = $('icon').value !== 'image';
+  if (!current) return message('文字を入力するか、左の絵を選んでください。');
+  g.drawImage(current.image, 0, 0);
+  const tape = `テープ ${(current.lengthMm / 10).toFixed(1)}cm`;
+  if (!current.lines) return message(`画像のみ / ${tape}`);
+  let text = `${current.lines} 行 / 一番小さい文字 約 ${current.smallestMm.toFixed(1)}mm / ${tape}`;
+  if (current.shrunk) text += '　(指定の大きさは入らないので縮小)';
+  const squeezed = current.squeeze < .6, small = current.smallestMm < 2;
+  if (squeezed) text += `　⚠ 横幅を ${Math.round(current.squeeze * 100)}% に圧縮しています`;
+  else if (small) text += '　⚠ 文字が小さく、読みにくいかもしれません';
+  message(text, squeezed || small);
+}
+
+/** 行が増減しても、指定が元の行についていくようにする */
+function syncStyles() {
+  const lines = $('text').value.split('\n');
+  let head = 0, tail = 0;
+  while (head < lines.length && head < knownLines.length && lines[head] === knownLines[head]) head++;
+  while (tail < lines.length - head && tail < knownLines.length - head &&
+         lines.at(-tail - 1) === knownLines.at(-tail - 1)) tail++;
+  const changed = styles.slice(head, knownLines.length - tail);
+  const middle = Array.from({ length: lines.length - head - tail }, (_, i) => ({ ...(changed[i] ?? newStyle()) }));
+  styles = [...styles.slice(0, head), ...middle, ...styles.slice(styles.length - tail)];
+  knownLines = lines;
+}
+
+const lineAt = pos => $('text').value.slice(0, pos).split('\n').length - 1;
+
+function showLineStyle() {
+  const s = styles[Math.min(lineAt($('text').selectionStart), styles.length - 1)];
+  $('lineSize').value = s.size;
+  for (const key of ['bold', 'underline', 'invert']) $(key).checked = s[key];
+}
+
+/** カーソルの行 (範囲選択中はその全部の行) に指定する */
+function applyLineStyle(key, value) {
+  for (let i = lineAt($('text').selectionStart); i <= lineAt($('text').selectionEnd); i++) styles[i][key] = value;
+  update();
+}
+
+const loadImage = (id, url) => new Promise(resolve => {
+  const image = new Image();
+  image.onload = () => { imageCache.set(id, image); resolve(); };
+  image.onerror = () => resolve();
+  image.src = url;
+});
+
+function selectIcon(id) {
+  if (id.startsWith('file:')) {
+    imageId = id;
+    if (!$('icon').querySelector('[value=image]')) $('icon').add(new Option('画像', 'image'));
+    $('icon').value = 'image';
+  } else $('icon').value = id;
+}
+
+/** 画像は縮めて保存し、中身から決めた ID で参照する */
+async function importImage(file) {
+  const url = URL.createObjectURL(file);
+  const source = new Image();
+  source.src = url;
+  try { await source.decode(); } catch { return message('画像として開けませんでした。', true); }
+  finally { URL.revokeObjectURL(url); }
+  const scale = Math.min(1, 384 / source.height, 2000 / source.width);
+  const [c, g] = canvas(Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)));
+  g.drawImage(source, 0, 0, c.width, c.height);
+  const data = c.toDataURL('image/png');
+  let hash = 0;
+  for (const ch of data) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  const id = `file:${(hash >>> 0).toString(16)}-${data.length}`;
+  images[id] = data;
+  try { save('tepra.images', images); } catch { message('画像を保存できませんでした (容量不足)。', true); }
+  await loadImage(id, data);
+  selectIcon(id);
+  $('imageMode').value = looksShaded(c) ? 'illust' : '';
+  $('bright').value = 0;
+  place();
+  update();
+}
+
+function place(zoom = 1, stretch = 1, x = 0, y = 0) {
+  $('zoom').value = zoom * 100;
+  $('stretch').value = stretch * 100;
+  offset = { x, y };
+}
+
+/** プレビューの上で画像を動かす */
+function setupDrag() {
+  const view = $('preview');
+  let last = null, queued = false;
+  const redraw = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; update(); });
+  };
+  view.addEventListener('pointerdown', e => {
+    if (!current?.picture || e.button !== 0) return;
+    last = { x: e.clientX, y: e.clientY };
+    view.setPointerCapture(e.pointerId);
+  });
+  view.addEventListener('pointermove', e => {
+    if (!last) return;
+    // 画面の 1px が何ドットか
+    const scale = view.width / view.clientWidth / TAPES[spec().tape][0];
+    offset.x += (e.clientX - last.x) * scale;
+    offset.y += (e.clientY - last.y) * scale;
+    last = { x: e.clientX, y: e.clientY };
+    dragging = true;
+    redraw();
+  });
+  for (const type of ['pointerup', 'pointercancel']) view.addEventListener(type, () => {
+    last = null;
+    if (dragging) { dragging = false; update(); }
+  });
+  view.addEventListener('wheel', e => {
+    if (!current?.picture) return;
+    e.preventDefault();
+    $('zoom').value = +$('zoom').value * (e.deltaY < 0 ? 1.1 : 1 / 1.1);
+    redraw();
+  }, { passive: false });
+  $('resetPlace').onclick = () => { place(); update(); };
+}
+
+function addHistory() {
+  const s = spec();
+  const entry = { ...s, styles: styles.map(x => ({ ...x })) };
+  history_ = [entry, ...history_.filter(h => h.text !== entry.text || h.icon !== entry.icon)].slice(0, 200);
+  save('tepra.history', history_);
+  showHistory();
+}
+
+function showHistory() {
+  $('history').replaceChildren(...history_.map((h, i) => {
+    const li = document.createElement('li');
+    const recall = document.createElement('button');
+    const name = h.icon?.startsWith('file:') ? '画像' : ICONS.find(x => x[0] === h.icon)?.[1];
+    recall.className = 'recall';
+    recall.textContent = (name ? `[${name}] ` : '') + splitLines(h.text).join(' / ');
+    recall.onclick = () => loadEntry(h);
+    const del = document.createElement('button');
+    del.className = 'del'; del.textContent = '×'; del.setAttribute('aria-label', '削除');
+    del.onclick = () => { history_.splice(i, 1); save('tepra.history', history_); showHistory(); };
+    li.append(recall, del);
+    return li;
+  }));
+}
+
+function loadEntry(h) {
+  $('text').value = h.text;
+  knownLines = h.text.split('\n');
+  styles = knownLines.map((_, i) => ({ ...(h.styles?.[i] ?? newStyle()) }));
+  if ([...$('font').options].some(o => o.value === h.font)) $('font').value = h.font;
+  $('center').checked = h.center; $('frame').checked = h.frame;
+  $('size').value = h.sizeMm; $('length').value = h.lengthMm;
+  $('imageMode').value = h.mode ?? (h.photo ? 'photo' : '');
+  $('bright').value = h.bright ?? 0;
+  place(h.zoom ?? 1, h.stretch ?? 1, h.dx ?? 0, h.dy ?? 0);
+  $('fill').checked = !!h.fill;
+  selectIcon(h.icon ?? '');
+  showLineStyle(); update(); $('text').focus();
+}
+
+// ---------- ケーブル ----------
+const CABLE_FIELDS = ['endA', 'endB', 'speed', 'pd', 'emarker', 'data', 'resistance', 'cableLength', 'memo'];
+
+/** 空欄の項目はラベルに出さない */
+function cableLabel(info, today) {
+  const lines = [];
+  const add = (style, ...parts) => {
+    const text = parts.map(p => p.trim()).filter(Boolean).join('  ');
+    if (text) lines.push([text, { ...newStyle(), ...style }]);
+  };
+  const names = [info.endA.trim(), info.endB.trim()].filter(Boolean);
+  const ends = names.length === 2 ? names.map(n => n.replace('USB-', '').replace('Type-', '')).join('-') : names.join('');
+  add({ size: 2, bold: true }, ends, info.speed);
+  add({}, info.pd, info.emarker, info.data);
+  const r = info.resistance.trim();
+  add({}, r ? `抵抗 ${r}` : '', info.cableLength);
+  add({ size: 0 }, info.memo, info.withDate ? today : '');
+
+  // B 側の端子を優先して絵を選ぶ (A 側はたいてい USB-A なので)
+  const byEnd = { Lightning: 'lightning', 'Micro-B': 'microb', 'Type-C': 'usbc' };
+  let icon = byEnd[info.endB] ?? byEnd[info.endA];
+  if (!icon) icon = info.endA !== 'USB-A' && info.endB !== 'USB-A' ? ''
+    : info.speed === '' || info.speed === 'USB 2.0' ? 'usb2' : 'usb3';
+  return { text: lines.map(l => l[0]).join('\n'), styles: lines.map(l => l[1]), icon };
+}
+
+function openCable() {
+  if ($('cable').open) return;
+  for (const f of CABLE_FIELDS) $(f).value = cableDraft[f];
+  $('withDate').checked = cableDraft.withDate;
+  $('cable').returnValue = '';
+  $('cable').showModal();
+}
+
+$('cable').addEventListener('close', () => {
+  if ($('cable').returnValue !== 'ok') return;
+  for (const f of CABLE_FIELDS) cableDraft[f] = $(f).value;
+  cableDraft.withDate = $('withDate').checked;
+  save('tepra.cable', cableDraft);
+  const now = new Date(), two = n => String(n).padStart(2, '0');
+  const label = cableLabel(cableDraft, `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`);
+  loadEntry({ ...spec(), ...label });
+});
+
+// ---------- 起動 ----------
+/** 代わりのフォントと幅が違えば、入っているとみなす */
+function installed(name) {
+  const [, g] = canvas(1, 1);
+  return ['monospace', 'serif', 'sans-serif'].some(base => {
+    g.font = `72px ${base}`; const plain = g.measureText('mmmwwwiii国語あア123').width;
+    g.font = `72px "${name}", ${base}`; return g.measureText('mmmwwwiii国語あア123').width !== plain;
+  });
+}
+
+async function start() {
+  const fonts = FONTS.filter(installed);
+  for (const f of fonts.length ? fonts : ['sans-serif']) $('font').add(new Option(f, f));
+  Object.keys(TAPES).forEach(mm => $('tapeWidth').add(new Option(`${mm}mm`, mm)));
+  SIZES_MM.forEach(mm => $('size').add(new Option(mm ? `${mm}mm` : '自動', mm)));
+  LENGTHS_MM.forEach(mm => $('length').add(new Option(mm ? `${mm / 10}cm` : '自動', mm)));
+  WEIGHTS.forEach(([name], i) => $('lineSize').add(new Option(name, i)));
+  $('lineSize').value = 1;
+  $('icon').add(new Option('なし', ''));
+  ICONS.forEach(([id, name]) => $('icon').add(new Option(name, id)));
+
+  const settings = load('tepra.settings', { center: true, confirm: true, frame: false, sizeMm: 0, lengthMm: 0 });
+  if (fonts.includes(settings.font)) $('font').value = settings.font;
+  $('center').checked = settings.center; $('confirm').checked = settings.confirm; $('frame').checked = settings.frame;
+  $('size').value = settings.sizeMm; $('length').value = settings.lengthMm;
+  $('tapeWidth').value = settings.tape ?? 12;
+  $('fill').checked = !!settings.fill;
+
+  for (const id of ['tapeWidth', 'font', 'size', 'length', 'center', 'frame', 'fill', 'confirm']) $(id).addEventListener('change', () => {
+    save('tepra.settings', { font: $('font').value, center: $('center').checked, confirm: $('confirm').checked,
+      frame: $('frame').checked, sizeMm: +$('size').value, lengthMm: +$('length').value, tape: +$('tapeWidth').value, fill: $('fill').checked });
+    update();
+  });
+  $('icon').addEventListener('change', update);
+  $('imageMode').addEventListener('change', update);
+  $('bright').addEventListener('change', update);
+  for (const id of ['zoom', 'stretch']) $(id).addEventListener('change', update);
+  setupDrag();
+  $('text').addEventListener('input', () => { syncStyles(); showLineStyle(); update(); });
+  for (const type of ['keyup', 'mouseup']) $('text').addEventListener(type, showLineStyle);
+  $('lineSize').addEventListener('change', () => applyLineStyle('size', +$('lineSize').value));
+  for (const key of ['bold', 'underline', 'invert']) $(key).addEventListener('change', () => applyLineStyle(key, $(key).checked));
+  $('cableOpen').onclick = openCable;
+  $('print').onclick = print;
+  $('file').onchange = () => { if ($('file').files[0]) importImage($('file').files[0]); $('file').value = ''; };
+  document.addEventListener('paste', e => {
+    const item = [...e.clipboardData.items].find(i => i.type.startsWith('image/'));
+    if (item) { e.preventDefault(); importImage(item.getAsFile()); }
+  });
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || $('cable').open) return;
+    // 押しっぱなしでも 1 回だけ
+    if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) print(); }
+    if (e.key.toLowerCase() === 'k') { e.preventDefault(); openCable(); }
+  });
+
+  await Promise.all(Object.entries(images).map(([id, url]) => loadImage(id, url)));
+  showHistory();
+  update();
+}
+start();
+</script>
+</body>
+</html>
